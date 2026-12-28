@@ -11,4 +11,15 @@ One I2219 running Android 16 and one Windows laptop were available. The phone wa
 | Idle after using Direct | Windows working set 23.5 MiB, private 2.4 MiB, 0.0% CPU sampled for 12 seconds. Android listener PSS 7.9 MiB just after startup and 15.4 MiB after the small file. |
 | Automated checks | Five Rust tests, live mDNS, Clippy and Java protocol tests passed. Loopback checks include authenticated direct preparation and rejection of unpaired callers. |
 
-The final APK adds a ten-minute laptop retry cooldown and a separate Android connection prompt. Verification requires an unlocked phone to approve that network. Two physical phones are required for a radio test of the Android peer path. These results establish no direct-link throughput or deep sleep guarantee.
+## Follow-up with Android's temporary Wi-Fi prompt
+
+After approval on the unlocked phone, Android joined the Windows autonomous Wi-Fi Direct group as a Wi-Fi client. Subsequent sends reconnected automatically in these tests. The Windows direct interface used 192.168.137.1, separate from the router network on 192.168.100.x. Four random files matched by SHA-256. USB staging and hashing are excluded from the timings.
+
+| Direction | Size | Observed timing |
+| --- | ---: | --- |
+| Phone to laptop, initial test | 32 MiB | 6.53 s file write interval. The transfer ended before TCP sampling started. |
+| Phone to laptop | 64 MiB | 6.75 s to the approval action and 11.80 s from acceptance to publication, averaging 5.42 MiB/s after approval. All 73 established socket samples used the direct interface. |
+| Laptop to phone | 64 MiB | 13.31 s from acceptance to saved, averaging 4.81 MiB/s including connection setup. The first direct socket appeared at 3.42 s, with 44 direct samples. |
+| Phone to laptop, displays switched off after setup | 32 MiB | 6.98 s after acceptance, averaging 4.58 MiB/s. All 40 socket samples used Direct. Android stayed asleep during sampling. The Windows display woke after 2.57 s. |
+
+Timings use elapsed time to detect the completed file. Polling adds some uncertainty. This verifies the Android compatibility route in both directions. The original P2P join, phone-to-phone radio path, uninterrupted dual-screen-off operation and long-term Doze behavior remain unverified.

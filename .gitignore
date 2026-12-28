@@ -1,0 +1,5 @@
+/target/
+/android/.gradle/
+/android/build/
+/android/local.properties
+/android/src/main/res/drawable/d384.png

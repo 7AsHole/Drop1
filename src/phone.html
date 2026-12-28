@@ -1,0 +1,96 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Drop1</title><link rel="icon" href="/logo">
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 6vw 52px;max-width:1170px;background:#0a0a0a;color:#f6f6f6;color-scheme:dark;font:16px/1.5 'Segoe UI',system-ui,sans-serif}
+header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{height:94px;border-bottom:1px solid #333;font-size:24px;letter-spacing:-1px;font-weight:650}header img{width:48px;border-radius:13px}header small{margin-left:auto}
+small,code{font:13px/1.6 Consolas,monospace;color:#aaa;letter-spacing:.02em}h1{font-size:clamp(38px,5vw,66px);font-weight:550;letter-spacing:-.06em;line-height:1.08;margin:0 0 26px}
+h2{font-weight:550;letter-spacing:-.04em;font-size:24px;margin:0 0 16px}p{color:#aaa;overflow-wrap:anywhere}
+button,input,.button{font:inherit;padding:11px 18px;border:1px solid #383838;background:#181818;color:white;border-radius:10px;cursor:pointer}
+button:hover,.button:hover{border-color:#aaa}button:disabled{opacity:.5}.primary{background:#323232;border-color:#515151;color:#f2f2f2;font-weight:600}
+.row{border-top:1px solid #282828;padding:14px 0}.row span{flex:1;overflow-wrap:anywhere;min-width:100px;white-space:pre-line}
+.row button{padding:7px 12px;font-size:14px}section{padding:30px 0}output{display:block;color:#ddd;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+<style>
+body{max-width:640px}section{padding-top:8vh}input,form button,.button{display:block;width:100%;margin:16px 0;text-align:center}
+input{font:26px monospace;letter-spacing:.18em}progress{accent-color:white;width:100%}
+.button{padding:30px;border-style:dashed}#status{margin:12px 0 32px}.row{overflow-wrap:anywhere}
+</style>
+<header><img src="/logo" alt="">Drop1<small id="state">Local Wi-Fi</small></header>
+<section id="pair"><h1>Pair with laptop</h1><form id="connect">
+<label>Device name<input id="nickname" maxlength="32" required placeholder="My phone"></label><label>Code from Drop1<input id="pin" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" required></label>
+<button class="primary">Pair this phone</button></form></section>
+<section id="send" hidden><h1>Send to laptop</h1>
+<form id="transfer"><label class="button" tabindex="0" onkeydown="if(event.key==='Enter')pick.click()">＋ Choose files<input id="pick" type="file" multiple hidden></label>
+<div id="selection"></div><button class="primary" id="go" disabled>Send</button></form>
+<progress hidden id="meter"></progress></section>
+<output role="status" id="status"></output>
+<div id="incoming"></div>
+<small>Trusted Wi-Fi only · Unencrypted</small>
+<script>
+const $=id=>document.getElementById(id),say=v=>$('status').textContent=v;
+let token=localStorage.dropToken||'',active=false,previous='';
+function paired(t){
+ token=t;localStorage.dropToken=t;$('pair').hidden=!!t;$('send').hidden=!t;
+ $('state').textContent=t?'Paired':'Local Wi-Fi';previous='';$('incoming').replaceChildren()
+}
+async function api(path,method='GET',extra={}){
+ const r=await fetch(path,{method,headers:{'X-Drop-Code':token,...extra}});
+ if(r.status===403)paired('');
+ if(!r.ok)throw Error(await r.text());return r
+}
+const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':n<1073741824?(n/1048576).toFixed(2)+' MiB':(n/1073741824).toFixed(2)+' GiB';
+$('connect').onsubmit=async e=>{
+ e.preventDefault();
+ try{paired(await (await api('/pair','POST',{'X-Drop-Code':$('pin').value,'X-Device':encodeURIComponent($('nickname').value.trim())})).text());say('Paired. Choose files to send.')}
+ catch(e){say(e.message)}
+};
+paired(token);
+if(/^#\d{8}$/.test(location.hash)){
+ $('pin').value=location.hash.slice(1);history.replaceState(null,'','/');if(!token)$('nickname').focus();
+ else api('/ping').catch(()=>{if(!token)$('nickname').focus()})
+}
+function list(){
+ const files=[...$('pick').files];$('go').disabled=!files.length;$('selection').replaceChildren();
+ for(const f of files){let d=document.createElement('div');d.className='row';d.textContent=f.name+' · '+size(f.size);$('selection').append(d)}
+}
+$('pick').onchange=list;
+function upload(id,f){
+ return new Promise((resolve,reject)=>{
+ const x=new XMLHttpRequest();x.open('PUT','/upload/'+id);x.setRequestHeader('X-Drop-Code',token);
+ x.upload.onprogress=e=>{$('meter').value=e.loaded/f.size};
+ x.onload=()=>x.status===201?resolve():reject(Error(x.responseText));
+ x.onerror=()=>reject(Error('Connection lost. Check your laptop.'));x.send(f)
+ })
+}
+$('transfer').onsubmit=async e=>{
+ e.preventDefault();const files=[...$('pick').files];if(!files.length)return;
+ active=true;$('go').disabled=$('pick').disabled=true;
+ try{
+ if(files.length>32)throw Error('Choose up to 32 files.');
+ const id=await (await api('/offer','POST',{'X-Drop-Name':encodeURIComponent(files[0].name),'X-Drop-Size':files[0].size,
+ 'X-Batch':encodeURIComponent(JSON.stringify(files.slice(1).map(f=>[encodeURIComponent(f.name),f.size])))})).text();
+ say('Waiting for approval on your laptop…');
+ while(true){await new Promise(r=>setTimeout(r,800));const state=await (await api('/offer/'+id)).text();
+ if(state==='pending')continue;if(state==='accepted')break;throw Error(state==='rejected'?'Cancelled on laptop.':'Request expired. Try again.')}
+ $('meter').hidden=false;
+ for(const [i,f] of files.entries()){say('Sending '+(i+1)+' of '+files.length+' · '+f.name);$('meter').value=0;await upload(id,f)}
+ say('Saved on laptop · '+files.length+' sent');$('pick').value='';list()
+ }catch(e){say(e.message)}
+ finally{active=false;$('meter').hidden=true;$('pick').disabled=false;list()}
+};
+async function inbox(){
+ if(!token||active||document.hidden)return;
+ try{
+ const data=await (await api('/inbox')).text();$('state').textContent='Connected';
+ if(data===previous)return;previous=data;$('incoming').replaceChildren();
+ for(const {id,file,files} of JSON.parse(data)){
+ const d=document.createElement('div');d.className='row';const span=document.createElement('span');span.textContent=files?file.count+' items · '+size(file.size)+' · ZIP\n'+files.slice(0,4).map(f=>f.name).join(', ')+(files.length>4?'…':''):file.name+' · '+size(file.size);d.append(span);
+ for(const accept of [true,false]){const b=document.createElement('button');b.textContent=accept?'Accept':'Decline';b.onclick=async()=>{
+ try{d.hidden=true;if(accept){say(files?'Downloading ZIP…':'Downloading…');const r=await api('/get/'+id);const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=file.name;a.click();say(files?"Open the ZIP in Files to unpack it.":"Download started.");setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+ else await api('/reject/'+id,'POST')}catch(e){say(e.message);previous=''}
+ };d.append(b)}$('incoming').append(d)
+ }
+ }catch(e){$('state').textContent='Laptop unavailable';say(e.message)}
+}
+inbox();setInterval(inbox,3000)
+</script></html>

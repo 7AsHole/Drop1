@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Drop1 · Laptop</title><link rel="icon" href="/logo">
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 6vw 52px;max-width:1170px;background:#0a0a0a;color:#f6f6f6;color-scheme:dark;font:16px/1.5 'Segoe UI',system-ui,sans-serif}
+header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{height:94px;border-bottom:1px solid #333;font-size:24px;letter-spacing:-1px;font-weight:650}header img{width:48px;border-radius:13px}header small{margin-left:auto}
+small,code{font:13px/1.6 Consolas,monospace;color:#aaa;letter-spacing:.02em}h1{font-size:clamp(38px,5vw,66px);font-weight:550;letter-spacing:-.06em;line-height:1.08;margin:0 0 26px}
+h2{font-weight:550;letter-spacing:-.04em;font-size:24px;margin:0 0 16px}p{color:#aaa;overflow-wrap:anywhere}
+button,input,.button{font:inherit;padding:11px 18px;border:1px solid #383838;background:#181818;color:white;border-radius:10px;cursor:pointer}
+button:hover,.button:hover{border-color:#aaa}button:disabled{opacity:.5}.primary{background:#323232;border-color:#515151;color:#f2f2f2;font-weight:600}
+.row{border-top:1px solid #282828;padding:14px 0}.row span{flex:1;overflow-wrap:anywhere;min-width:100px;white-space:pre-line}
+.row button{padding:7px 12px;font-size:14px}section{padding:30px 0}output{display:block;color:#ddd;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+<style>
+main{display:grid;grid-template-columns:1.45fr 1fr;gap:8%;margin-top:24px}main>*{min-width:0}
+#qr svg{width:176px;height:176px;display:block;border-radius:10px}
+#code{font:500 clamp(26px,3vw,38px) Consolas,monospace;letter-spacing:.08em}
+aside{padding-left:8%;border-left:1px solid #282828}
+@media(max-width:820px){main{display:flex;flex-direction:column}aside{border:none;padding:0}}
+</style>
+<header><img src="/logo" alt="">Drop1<small id="address"></small></header>
+<output id="error" role="alert"></output>
+<main><div>
+<section><h1>Send to phone</h1>
+<button class="primary" onclick="act('pick')">＋ Add files</button> <button onclick="act('trees')">＋ Add folders</button> <button id="clear" hidden onclick="act('clear')">Clear</button>
+<div id="files"></div><div id="targets"></div><div id="queue"></div></section>
+<section><h2>Transfers</h2><div id="history"></div></section>
+</div>
+<aside><section><h2>Pair a phone</h2><div id="computer"></div>
+<div id="qr"></div><div id="code"></div>
+<p>In Drop1 on Android, tap Scan QR. Your regular camera opens the browser version.</p>
+<p>For a browser bookmark, pair at this address if your phone supports .local<br><code id="bookmark"></code></p>
+<button onclick="act('renew')">New code</button>
+</section>
+<section><h2>Paired devices</h2><div id="devices"></div></section>
+<section><h2>Settings</h2><small>Save incoming files to</small><p id="folder"></p>
+<button onclick="act('folder')">Change…</button> <button onclick="act('open')">Open</button>
+<div id="settings"></div></section></aside></main>
+<small>Use trusted Wi-Fi only. Transfers are unencrypted.</small>
+<script>
+const el=id=>document.getElementById(id),key=location.hash.slice(1)||sessionStorage.getItem('dropAdmin');
+sessionStorage.setItem('dropAdmin',key);history.replaceState(null,'','/admin');
+const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':n<1073741824?(n/1048576).toFixed(2)+' MiB':(n/1073741824).toFixed(2)+' GiB';
+function row(id,label,button,fn){
+ const d=document.createElement('div');d.className='row';
+ const span=document.createElement('span');span.textContent=label;d.append(span);
+ if(button){const b=document.createElement('button');b.textContent=button;b.onclick=fn;d.append(b)}
+ el(id).append(d);return d
+}
+let busy=false,previous='';
+async function act(a='state',value=''){
+ if(busy)return;busy=true;
+ try{
+ const r=await fetch('/admin/'+a,{method:'POST',headers:{'X-Drop-Code':key,'X-Value':value}});
+ const text=await r.text();if(!r.ok)throw Error(text);
+ el('error').textContent='';if(previous===text)return;
+ const data=JSON.parse(text),s=data.settings;previous=text;
+ for(const id of ['devices','files','settings','history','queue','targets'])el(id).replaceChildren();
+ el('computer').replaceChildren();
+ row('computer',s.computer,'Rename',()=>{const n=prompt('Laptop name',s.computer);if(n?.trim())act('computer',encodeURIComponent(n.trim()))});
+ el('folder').textContent=s.folder;
+ el('address').textContent=data.url||'Waiting for private Wi-Fi';
+ el('bookmark').textContent='http://d1-'+s.lanId+'.local:8787/';
+ el('code').textContent=data.pin.replace(/(.{4})(.+)/,'$1 $2');
+ el('qr').innerHTML=data.pin?data.qr:'';
+ el('clear').hidden=!data.files.length;
+ for(const f of data.files)row('files',f.name+' · '+(f.folder?'Folder':size(f.size)));
+ for(const [k,n] of Object.entries(s.devices)){
+ const line=row('devices',n+(data.online.includes(k)?' · Online':' · Offline'),'Remove',()=>act('remove',k));
+ const direct=document.createElement('button');direct.textContent='Direct';direct.title='Host Wi-Fi Direct for this phone for 45 seconds';direct.onclick=async()=>{await act('direct',k);if(!el('error').textContent)alert('Wi-Fi Direct ready for 45 seconds. In Drop1 on your phone, tap the laptop and choose Connect to laptop Direct group.')};line.insertBefore(direct,line.lastChild);
+ const edit=document.createElement('button');edit.textContent='Rename';edit.onclick=()=>{const name=prompt('Device name',n);if(name?.trim())act('rename',k+':'+encodeURIComponent(name.trim()))};line.insertBefore(edit,line.lastChild);
+ if(data.files.length)row('targets',n,'Send →',()=>act('send',k))
+ }
+ if(!Object.keys(s.devices).length)row('devices','Pair a phone to send files.');
+ for(const [k,f,n] of data.out)row('queue',(f.folders||f.count>1?f.count+' items · '+size(f.size):f.name)+' → '+n+'\nWaiting for acceptance','Cancel',()=>act('cancel',k));
+ for(const [a,n,z,t] of s.history)row('history',a+'  ·  '+z+'  ·  '+new Date(t*1000).toLocaleString()+'\n'+n);
+ if(!s.history.length)row('history','Your last 50 transfers will appear here.');
+ for(const [k,n] of [['boot','Start at login'],['menu','Explorer right-click menu']])row('settings',n,data[k]?'On':'Off',()=>act(k,data[k]?'off':'on'));
+ }catch(e){el('error').textContent=e.message+' · Reopen Drop1 from the tray if disconnected.'}
+ finally{busy=false}
+}
+act();setInterval(()=>{if(!document.hidden)act()},3000)
+</script></html>

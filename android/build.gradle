@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' version '9.1.0' }
+android {
+ namespace 'local.dropone'
+ compileSdk 36
+ buildTypes {
+  release {
+   // Use the same local key as previous sideloads to preserve pairings.
+   signingConfig signingConfigs.debug
+   minifyEnabled true
+   shrinkResources true
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+  }
+ }
+ defaultConfig {
+ applicationId 'local.dropone'
+ minSdk 29
+ targetSdk 36
+ versionCode 11
+ versionName '1.9'
+ }
+}
+tasks.register('logo',Copy) {
+ from '../asset/d384.png'
+ into 'src/main/res/drawable'
+}
+preBuild.dependsOn logo
+dependencies {
+ implementation 'com.google.zxing:core:3.5.3'
+ implementation 'com.google.android.gms:play-services-nearby:19.5.1'
+}

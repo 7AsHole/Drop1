@@ -1,6 +1,21 @@
-# Drop1 1.9 for Android and Windows
+# Drop1
 
-[Windows receiver](target/v19/release/drop1.exe) · [Android test APK](android/build/outputs/apk/release/Drop1-release.apk) · [1.9 hardware check](tests/performance-1.9.md) · [1.8 performance results](tests/performance-1.8.md)
+[![Download for Windows (.exe)](https://img.shields.io/badge/Windows-Download%20EXE-343434?style=for-the-badge&labelColor=171717)](https://github.com/7AsHole/Drop1/releases/latest/download/Drop1-Windows.exe)
+[![Download for Android (.apk)](https://img.shields.io/badge/Android-Download%20APK-343434?style=for-the-badge&labelColor=171717&logo=android&logoColor=white)](https://github.com/7AsHole/Drop1/releases/latest/download/Drop1-Android.apk)
+
+<!-- Include Drop1-Windows.exe and Drop1-Android.apk in each release so these buttons keep working. -->
+
+Send files and folders between Windows and Android or between two Android phones. Pair once, then send from File Explorer or the Android share menu.
+
+[Latest release and checksums](https://github.com/7AsHole/Drop1/releases/latest) · [1.9 hardware check](tests/performance-1.9.md) · [1.8 performance results](tests/performance-1.8.md)
+
+## Quick start
+
+1. **Windows** — Save the EXE in a permanent folder and run it. Open Drop1 from the system tray.
+2. **Android 10 or later** — Install the APK and allow notifications. Enable **Listen in background** to receive files while using other apps.
+3. **Pair** — Connect both devices to the same trusted Wi-Fi network. On Android, tap **Scan QR** and scan the code on the Windows dashboard or the other phone.
+
+Use a trusted network. File contents are not end-to-end encrypted.
 
 ## Hybrid Wi-Fi Direct in 1.9
 

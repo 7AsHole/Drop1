@@ -24,6 +24,10 @@
 <uses-feature android:name="android.hardware.nfc" android:required="false"/>
 <uses-feature android:name="android.hardware.nfc.hce" android:required="false"/>
 <application android:allowBackup="false" android:usesCleartextTraffic="true" android:icon="@drawable/d384" android:label="Drop1" android:theme="@android:style/Theme.Material.NoActionBar">
+<activity android:name=".ReceiveSheet" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="local.dropone.receive" android:configChanges="orientation|screenSize|keyboardHidden"/>
+<provider android:name="androidx.core.content.FileProvider" android:authorities="local.dropone.clip" android:exported="false" android:grantUriPermissions="true">
+<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/clipboard_paths"/>
+</provider>
 <activity android:name=".Main" android:exported="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>

@@ -38,7 +38,7 @@ def request(method, path, body=None, name="pic.jpg", pin=None, size=1, extra=Non
 sample = f"drop-test-{os.getpid()}.jpg"
 
 
-def decide(size, accept=True, more="[]", tree=None):
+def decide(size, accept=True, more="[]", tree=None, copy=False):
     status, data = request("POST", "/offer", body=json.dumps(tree).encode() if tree else None, name=sample, size=size, extra={"X-Tree":"16"} if tree else {"X-Batch":more})
     assert status == 201, (status, data)
     key = data.decode()
@@ -59,10 +59,12 @@ def decide(size, accept=True, more="[]", tree=None):
     else:
         raise AssertionError(f"Missing test dialog: {buf.value!r}")
     ui.GetDlgItemTextW(hwnd, 3, buf, len(buf))
-    assert buf.value == "Save to\u2026", buf.value
-    button = 1 if accept else 2
+    assert buf.value == "Save as\u2026", buf.value
+    ui.GetDlgItemTextW(hwnd, 4, buf, len(buf))
+    assert buf.value == "Copy"
+    button = 4 if copy else 1 if accept else 2
     ui.GetDlgItemTextW(hwnd, button, buf, len(buf))
-    assert buf.value == ("Accept" if accept else "Cancel"), buf.value
+    assert buf.value == ("Copy" if copy else "Save" if accept else "Cancel"), buf.value
     ui.PostMessageW(hwnd, 0x111, button, ui.GetDlgItem(hwnd, button))
     for _ in range(50):
         state = request("GET", poll)[1]
@@ -70,7 +72,7 @@ def decide(size, accept=True, more="[]", tree=None):
             break
         time.sleep(.05)
     assert state == (b"accepted" if accept else b"rejected"), state
-    return path
+    return (path,hwnd) if copy else path
 
 
 with tempfile.TemporaryDirectory(dir="target") as home:
@@ -103,6 +105,35 @@ with tempfile.TemporaryDirectory(dir="target") as home:
         cancelled = decide(1, False)
         assert request("PUT", cancelled, b"x")[1] == b"rejected"
         assert not list(folder.iterdir())
+        if os.environ.get("DROP_CLIP_TEST"):
+            import win32clipboard as clip
+            ui = ctypes.windll.user32
+            for final in (2,1):
+                path, hwnd = decide(4,copy=True)
+                assert request("PUT",path,b"clip")[0]==201
+                buf = ctypes.create_unicode_buffer(512)
+                for _ in range(100):
+                    ui.GetDlgItemTextW(hwnd,11,buf,len(buf))
+                    if buf.value.startswith("Copied."):break
+                    time.sleep(.05)
+                assert buf.value.startswith("Copied."),buf.value
+                assert ui.IsWindowVisible(hwnd) and not (folder/sample).exists()
+                clip.OpenClipboard()
+                try:
+                    copied,=clip.GetClipboardData(15)
+                    assert Path(copied).read_bytes()==b"clip"
+                finally:clip.CloseClipboard()
+                ui.PostMessageW(hwnd,0x111,final,ui.GetDlgItem(hwnd,final))
+                for _ in range(60):
+                    if not ui.IsWindow(hwnd):break
+                    time.sleep(.05)
+                assert not ui.IsWindow(hwnd)
+                assert Path(copied).read_bytes()==b"clip"
+                if final==1:
+                    assert (folder/sample).read_bytes()==b"clip"
+                    (folder/sample).unlink()
+                else:assert not (folder/sample).exists()
+            print("PASS: Copy keeps dialog open, then Cancel or Save")
         path = decide(20)
         assert request("PUT", path, b"x")[1] == b"size mismatch"
         with socket.create_connection(("127.0.0.1", 8787)) as sock:

@@ -17,7 +17,18 @@ Send files and folders between Windows and Android or between two Android phones
 
 Use a trusted network. File contents are not end-to-end encrypted.
 
-## Hybrid Wi-Fi Direct in 1.9
+## Receive a file in v1.10
+
+The Windows popup and Android receive sheet offer four actions. On Android, tap the notification to open the sheet, or use **Save**, **Copy** or **Cancel** directly from the notification.
+
+- **Save** writes to the default destination.
+- **Save as…** lets you name a single file or choose a folder for a batch.
+- **Copy** approves the transfer and places the received files on the clipboard. The prompt stays open. Paste into File Explorer on Windows or an Android app that accepts file URIs. Android copies individual files from folders. Use Save to keep the folder structure.
+- **Cancel** rejects an offer before transfer. After Copy, it closes the prompt without saving another copy. It does not retract the transfer or clear the clipboard.
+
+Copy needs temporary disk space. Drop1 can clean up cached files more than a day old on a later transfer. Android can clear cached files or the clipboard earlier. Save anything you want to keep.
+
+## Hybrid Wi-Fi Direct
 
 Update both ends. Keep background listening enabled and grant Nearby Wi-Fi permission on Android. On older Android versions, allow location access for peer discovery. The existing trusted-network and normal approval requirements still apply.
 
@@ -52,12 +63,12 @@ The app allows NFC while locked and requests screen-off operation, subject to de
 
 ## Drop1 Nearby · Android only
 
-Install the 1.9 APK over Drop1 on both phones. Existing pairings stay separate. Nearby needs Google Play services, Bluetooth and the requested permissions. Leave Wi-Fi enabled for faster connections. There is no laptop or shared router requirement for Nearby.
+Install the latest APK over Drop1 on both phones. Existing pairings stay separate. Nearby needs Google Play services, Bluetooth and the requested permissions. Leave Wi-Fi enabled for faster connections. There is no laptop or shared router requirement for Nearby.
 
 1. On the receiving phone, choose a name, tap **Receive nearby** once and allow notifications and nearby device access. Older Android versions may ask for location. Your chosen name is visible to other Nearby senders while receiving is enabled. You can leave Drop1 and use another app.
 2. On the sending phone, select files in Gallery or Files and tap **Share → Drop1 Nearby**. For folders, use **Add files** and **Add folder** in Drop1, then **Send to… → Drop1 Nearby**. Discovery lasts 30 seconds.
 3. With NFC enabled, hold the backs of the phones together while the sender sheet is visible. The receiver needs NFC card emulation. If a locked phone does not respond to NFC, unlock and tap again or choose the phone over Bluetooth. A tap selects the phone and supplies a one-use secret. Bluetooth is still required. Alternatively, choose a name in the sender sheet and compare the four digits with the receiving notification before confirming. Decline mismatches.
-4. On the receiving phone, expand the notification and tap **Accept** or **Decline** within 60 seconds. File content is sent only after approval. Look in Download/Drop1. A failed transfer may leave previously completed files.
+4. On the receiving phone, expand the notification and tap **Save**, **Copy** or **Cancel** within 60 seconds. File content is sent only after approval. Look in Download/Drop1. A failed transfer may leave previously completed files.
 5. The connection ends after one selection. Declining, cancelling, losing the connection or timing out also ends the session. Drop1 never creates a paired device or shortcut for Nearby. To stop advertising, choose **Turn off Nearby**. **Stop listening** also disables Nearby.
 
 The receiver uses low-power advertising in the existing foreground listener. Android may prevent background service startup after reboot or a force stop. Reopen Drop1 if the listening notification disappears. Check Bluetooth, notification settings and Play services if no phone appears.
@@ -79,7 +90,7 @@ For hardware verification, keep the receiver on its home screen. Test an NFC tap
 
 ## Update and reconnect
 
-Exit older Windows tray instances. Start v1.9 and install the APK over the existing app on each phone without clearing data. Update both ends before sending batches. Allow private network access for the new Windows executable. Leave listening and notifications enabled on phones that receive files.
+Exit older Windows tray instances. Start the latest EXE and install the APK over the existing app on each phone without clearing data. Update both ends before sending batches. Allow private network access for the new Windows executable. Leave listening and notifications enabled on phones that receive files.
 
 After switching Wi-Fi, keep both devices on the same trusted network. The Android app checks the saved address first, then looks for _drop1._tcp services using short mDNS scans when needed. Candidate addresses must pass verification using the saved pairing. A different device taking an old IP does not replace the pairing. Allow time for Wi-Fi and discovery to settle before retrying. The laptop checks its primary private IPv4 address every six seconds. Android backs off for 20 seconds after an unsuccessful background laptop search.
 
@@ -91,7 +102,7 @@ For browser use, open the .local address displayed on the dashboard and pair the
 2. On one phone choose **Show my QR**. On the other choose **Scan QR** in Drop1. Allow notifications on both phones and the camera on the scanner. Keep the code private. It expires in five minutes or after one successful pairing.
 3. Leave listening enabled on the receiving phone. Both devices remember each other. Listening resumes after a restart when Android permits it.
 4. In Gallery or Files, select files and tap Share. Choose a named Drop1 shortcut if Android shows one, or choose Drop1 for the compact picker. A single destination or an explicitly preferred one skips the picker. Use Add files and Send to… inside Drop1 to override a preference.
-5. Expand the incoming notification if necessary. Tap Accept or Decline. Accepted files go to Download/Drop1. The laptop can stay off throughout.
+5. Expand the incoming notification if necessary. Tap Save, Copy or Cancel. Save sends files to Download/Drop1. The laptop can stay off throughout.
 
 Tap a device name to rename its local entry, set or clear the default, or remove it. Phone removal is local. Remove the entry on both phones to clear both lists. Each connection is independent. Pair every pair of devices you want to use.
 

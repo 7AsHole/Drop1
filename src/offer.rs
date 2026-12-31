@@ -17,6 +17,7 @@ enum State {
 pub type Manifest = Vec<(String, u64)>;
 #[derive(Debug)]
 pub struct Upload {
+    pub last: bool,
     pub name: String,
     pub dir: std::path::PathBuf,
     pub tree: Option<Manifest>,
@@ -87,6 +88,7 @@ pub fn start(
             crate::hub::size(size)
         );
     }
+    let single = list.len() == 1 && !list[0].0.ends_with('/');
     let dir = crate::hub::folder();
     let offer = Offer {
         id: id.clone(),
@@ -103,13 +105,25 @@ pub fn start(
         .arg(title)
         .arg(&offer.dir)
         .arg(crate::hub::device_name(token))
+        .arg(&id)
+        .arg(if single { "file" } else { "batch" })
         .stdout(Stdio::piped())
         .stdin(Stdio::null())
         .spawn()?;
     *slot = Some(offer);
     let key = id.clone();
     thread::spawn(move || {
+        let stage = crate::clipboard::root(&key);
         let mut accepted = loop {
+            if stage.join("files").is_dir() && Instant::now() < deadline {
+                if let Some(o) = CURRENT.lock().unwrap().as_mut().filter(|o| o.id == key) {
+                    o.dir = stage.join("files");
+                    o.state = State::Accepted;
+                    o.deadline = Instant::now() + Duration::from_secs(90);
+                }
+                let _ = dialog.wait();
+                return;
+            }
             match dialog.try_wait() {
                 Ok(Some(status)) => break status.success() && Instant::now() < deadline,
                 Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(100)),
@@ -172,7 +186,12 @@ pub fn check(
             } else {
                 o.deadline = Instant::now() + Duration::from_secs(300)
             }
-            Ok(Upload { name, dir, tree })
+            Ok(Upload {
+                name,
+                dir,
+                tree,
+                last: slot.is_none(),
+            })
         }
     }
 }

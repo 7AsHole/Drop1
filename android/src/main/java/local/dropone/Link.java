@@ -85,17 +85,18 @@ final class Link {
   int dirs=meta.optInt("folders"),count=meta.optInt("count",files.length());
   return dirs>0?dirs+" folders · "+(count-dirs)+" files":count+" files";
  }
- void download(Context c,JSONObject offer)throws Exception{
+ void download(Context c,JSONObject offer)throws Exception{download(c,offer,null);}
+ void download(Context c,JSONObject offer,ClipStage stage)throws Exception{
   try(TransferPower power=new TransferPower(c);Direct d=Direct.laptop(this,offer.getJSONObject("file").getLong("size"))){
    Link transfer=new Link(c);transfer.route=d;
-   try{transfer.receive(c,offer);}finally{if(d!=null)Direct.finish(transfer);}
+   try{transfer.receive(c,offer,stage);}finally{if(d!=null)Direct.finish(transfer);}
   }
  }
- private void receive(Context c,JSONObject offer)throws Exception{
+ private void receive(Context c,JSONObject offer,ClipStage stage)throws Exception{
   JSONArray list=offer.optJSONArray("files");
   JSONObject meta=offer.getJSONObject("file");
   HttpURLConnection h=open("GET","/get/"+offer.getString("id"));
-  Downloads downloads=new Downloads(c);
+  PeerWire.Sink downloads=stage==null?new Downloads(c):stage;
   if(list!=null)h.setRequestProperty("X-Value","stream16");
   try{
    if(h.getResponseCode()!=200)throw new IOException("Request expired or selection changed");

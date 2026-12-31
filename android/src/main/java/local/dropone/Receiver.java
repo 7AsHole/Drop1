@@ -9,6 +9,12 @@ public class Receiver extends Service {
  final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
  PeerHost phones;
  String last="";
+ Notification.Builder options(Notification.Builder note,String id,String title){
+  return note.setContentIntent(ReceiveSheet.pending(this,id,title,"review"))
+   .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Save",decision(id,"accept")).build())
+   .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Copy",ReceiveSheet.pending(this,id,title,"copy")).build())
+   .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Cancel",decision(id,"decline")).build());
+ }
  PendingIntent decision(String id,String action){
   Intent i=new Intent(this,Receiver.class).setAction(action).setData(android.net.Uri.parse("drop1://offer/"+id));
   return PendingIntent.getService(this,0,i,PendingIntent.FLAG_IMMUTABLE);
@@ -19,7 +25,7 @@ public class Receiver extends Service {
    String id=i.getData().getLastPathSegment();
    boolean accept="accept".equals(i.getAction());
    if(id.startsWith("near-")){Near.decide(id,accept);return START_STICKY;}
-   if(id.startsWith("peer-")){phones.decide(id,accept);return START_STICKY;}
+   if(id.startsWith("peer-")){if(!phones.decide(id,accept)){ClipStage stage=ClipStage.pending.get(id);if(stage!=null)stage.complete(false);}return START_STICKY;}
    worker.execute(()->{
     if(!id.equals(last))return;
     nm.cancel(2);last="";
@@ -102,10 +108,9 @@ public class Receiver extends Service {
     if(last.equals(o.getString("id")))return;
     last=o.getString("id");
     JSONObject file=o.getJSONObject("file");
-    nm.notify(2,incoming("From "+laptop.name+" · "+android.text.format.Formatter.formatFileSize(this,file.getLong("size")),Link.summary(o))
+    nm.notify(2,options(incoming("From "+laptop.name+" · "+android.text.format.Formatter.formatFileSize(this,file.getLong("size")),Link.summary(o))
     .setStyle(new Notification.BigTextStyle().bigText(Link.summary(o)+(o.has("files")?"\n"+Link.description(o):"")))
-    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,o.has("files")?"Accept all":"Accept",decision(last,"accept")).build())
-    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,o.has("files")?"Decline all":"Decline",decision(last,"decline")).build())
+    ,last,laptop.name+" · "+Link.summary(o))
     .setTimeoutAfter(600000).build());
    }catch(Link.Revoked e){new Devices(this).remove(Devices.PC);}catch(Exception ignored){}
   },0,3,TimeUnit.SECONDS);

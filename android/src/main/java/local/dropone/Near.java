@@ -86,7 +86,9 @@ final class Near {
  }
  static void decide(String id,boolean yes){
   Near n=active;
-  if(n==null||n.sender!=null||!n.prompt.equals(id)||!n.pending)return;
+  if(n==null||n.sender!=null||!n.prompt.equals(id)||!n.pending){
+   ClipStage stage=ClipStage.pending.get(id);if(stage!=null)stage.complete(false);return;
+  }
   if(yes&&SystemClock.elapsedRealtime()<n.approveUntil)n.accept();else n.end(null);
  }
  static String tap(){
@@ -110,7 +112,7 @@ final class Near {
  String endpoint,tapped,tapKey,other;
  final NearWire.Tap ticket=new NearWire.Tap();
  long streamId,ackId,approveUntil;
- boolean advertising,pending,approved,streaming,saved;
+ boolean advertising,pending,approved,streaming,saved,temporary;
  byte[] auth;
  NearWire.Offer offer;
  List<PeerWire.Item> items;
@@ -206,10 +208,9 @@ final class Near {
    if(sender==null){
     String summary=offer.describe()+" · "+android.text.format.Formatter.formatFileSize(context,offer.size);
     String title=other+" · "+(offer.tap?"NFC tap":"Check "+digits);
-    Notification.Builder b=listener.incoming(title,summary)
+    Notification.Builder b=listener.options(listener.incoming(title,summary)
       .setTimeoutAfter(60000)
-      .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Accept",listener.decision(prompt,"accept")).build())
-      .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Decline",listener.decision(prompt,"decline")).build());
+      ,prompt,title+" · "+summary);
     nm.notify(PROMPT,b.build());
    }else if(offer.tap){screenMessage("Waiting for "+other+"…");accept();}
    else if(screen()!=null)screen().confirm(other,digits);
@@ -290,10 +291,12 @@ final class Near {
   worker=new Thread(()->{
    try(TransferPower power=new TransferPower(context);InputStream in=raw){
     PeerWire.verify(new DataInputStream(in),expected);
-    BatchReader.read(in,accepted.count,accepted.size,new Downloads(context)::save);
+    ClipStage stage=ClipStage.pending.get(prompt);
+    PeerWire.Sink sink=stage==null?new Downloads(context):stage;
+    BatchReader.read(in,accepted.count,accepted.size,sink::save);
     main.post(()->{
      if(active!=this)return;
-     saved=true;timeout(10000);
+     saved=true;if(stage!=null){stage.complete(true);temporary=true;}timeout(10000);
      try{control(signal(NearWire.SAVED));}catch(Exception e){end("Saved in Download/Drop1");}
     });
    }catch(Exception e){fail("Transfer incomplete. Check storage and retry.");}
@@ -302,6 +305,7 @@ final class Near {
  void end(String text){end(text,true);}
  void end(String text,boolean restart){
   if(active!=this)return;
+  ClipStage stage=ClipStage.pending.get(prompt);if(stage!=null)stage.complete(false);
   active=null;main.removeCallbacks(expiry);main.removeCallbacks(expireTap);
   if(pending&&endpoint!=null)client.rejectConnection(endpoint);
   client.stopDiscovery();client.stopAdvertising();client.stopAllEndpoints();
@@ -314,7 +318,7 @@ final class Near {
    else if(text!=null)nm.notify(RESULT,new Notification.Builder(context,"near-send").setSmallIcon(R.drawable.d384)
      .setContentTitle("Drop1 Nearby").setContentText(text).setAutoCancel(true).build());
    sender.stopSelf();
-  }else if(listener!=null&&text!=null){
+  }else if(listener!=null&&text!=null&&!temporary){
    nm.notify(RESULT,listener.note("Drop1 Nearby",text,"listen").setContentIntent(null).setAutoCancel(true).build());
   }
   other=null;endpoint=null;items=null;offer=null;

@@ -1,4 +1,90 @@
-use crate::hub;
+use crate::{clipboard, hub};
+static STAGE: OnceLock<std::path::PathBuf> = OnceLock::new();
+static SAVE_AS: OnceLock<std::path::PathBuf> = OnceLock::new();
+fn staged_command(hwnd: HWND, cmd: usize) -> io::Result<()> {
+    let Some(stage) = STAGE.get() else {
+        return Ok(());
+    };
+    let dir = stage.join("files");
+    let single = std::env::args().nth(6).as_deref() == Some("file");
+    let status = |msg: &str| unsafe {
+        SetDlgItemTextW(hwnd, 11, wide(msg).as_ptr());
+    };
+    if stage.join("failed").exists() {
+        status("Transfer failed. Cancel and try again.");
+        return Ok(());
+    }
+    if !stage.join("ready").exists() {
+        if dir.exists() {
+            return Ok(());
+        }
+        if cmd == 3 && single {
+            let Some(p) = rfd::FileDialog::new()
+                .set_directory(DIR.get().unwrap())
+                .save_file()
+            else {
+                return Ok(());
+            };
+            if p.exists() {
+                return Err(io::Error::other("Choose a new file name."));
+            }
+            let _ = SAVE_AS.set(p);
+        }
+        clipboard::cleanup();
+        std::fs::create_dir_all(&dir)?;
+        status("Receiving files…");
+        unsafe {
+            SetTimer(hwnd, 10, 200, None);
+        }
+        return Ok(());
+    }
+    let paths = clipboard::entries(&dir)?;
+    if cmd == 4 && SAVE_AS.get().is_none() {
+        clipboard::copy(hwnd, &paths)?;
+        status("Copied. Paste now, or choose Save or Cancel.");
+        return Ok(());
+    }
+    let base = DIR.get().unwrap();
+    let dest = if cmd == 3 && single {
+        let Some(p) = rfd::FileDialog::new()
+            .set_directory(base)
+            .set_file_name(paths[0].file_name().unwrap().to_string_lossy())
+            .save_file()
+        else {
+            return Ok(());
+        };
+        Some(p)
+    } else if cmd == 4 {
+        SAVE_AS.get().cloned()
+    } else {
+        None
+    };
+    let folder = if cmd == 3 && !single {
+        let Some(p) = rfd::FileDialog::new().set_directory(base).pick_folder() else {
+            return Ok(());
+        };
+        p
+    } else {
+        std::path::PathBuf::from(base)
+    };
+    let targets: Vec<_> = paths
+        .iter()
+        .map(|p| {
+            dest.clone()
+                .unwrap_or_else(|| folder.join(p.file_name().unwrap()))
+        })
+        .collect();
+    if targets.iter().any(|t| t.exists() || t.starts_with(stage)) {
+        return Err(io::Error::other(
+            "Choose a new name or an empty destination.",
+        ));
+    }
+    status("Saving…");
+    for (src, to) in paths.iter().zip(targets) {
+        clipboard::save(src, &to)?;
+    }
+    std::process::exit(0)
+}
 use std::{
     io,
     ptr::{null, null_mut},
@@ -194,7 +280,31 @@ unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, wp: usize, lp: isize) -
                 SetBkColor(wp as _, 0);
                 return GetStockObject(BLACK_BRUSH) as isize;
             }
+            WM_TIMER if wp == 10 && DIR.get().is_some() => {
+                if let Some(p) = STAGE.get()
+                    && (p.join("ready").exists() || p.join("failed").exists())
+                {
+                    KillTimer(hwnd, 10);
+                    if let Err(e) = staged_command(hwnd, 4) {
+                        error(&e.to_string())
+                    }
+                }
+                return 0;
+            }
             WM_COMMAND if DIR.get().is_some() => {
+                let cmd = wp & 65535;
+                if matches!(cmd, 1 | 3 | 4)
+                    && STAGE.get().is_some_and(|p| {
+                        cmd == 4
+                            || p.join("files").exists()
+                            || (cmd == 3 && std::env::args().nth(6).as_deref() == Some("file"))
+                    })
+                {
+                    if let Err(e) = staged_command(hwnd, cmd) {
+                        error(&e.to_string())
+                    }
+                    return 0;
+                }
                 let dest = match wp & 65535 {
                     1 => DIR.get().cloned(),
                     3 => rfd::FileDialog::new()
@@ -277,6 +387,12 @@ pub fn tray(open: bool, selection: usize) {
 }
 pub fn prompt(files: &str, dir: &str, peer: &str) {
     DIR.set(dir.into()).unwrap();
+    if let Some(id) = std::env::args()
+        .nth(5)
+        .filter(|s| s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        let _ = STAGE.set(clipboard::root(&id));
+    }
     unsafe {
         let hwnd = window(w!("Drop1Request"), w!("Drop - Incoming file"), true);
         if hwnd.is_null() {
@@ -338,19 +454,18 @@ pub fn prompt(files: &str, dir: &str, peer: &str) {
             18,
         );
         control(w!("STATIC"), dir, 11, 22, 178, 430, 42, 0x80 | 0x8000, 16);
-        for (i, label) in [(1, "Accept"), (3, "Save to…"), (2, "Cancel")] {
-            let x = match i {
-                1 => 22,
-                3 => 171,
-                _ => 320,
-            };
+        for (index, (i, label)) in [(1, "Save"), (3, "Save as…"), (4, "Copy"), (2, "Cancel")]
+            .into_iter()
+            .enumerate()
+        {
+            let x = 22 + index as i32 * 110;
             control(
                 w!("BUTTON"),
                 label,
                 i,
                 x,
                 232,
-                135,
+                100,
                 40,
                 WS_TABSTOP | BS_OWNERDRAW as u32,
                 17,

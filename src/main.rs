@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod clipboard;
 mod direct;
 mod discovery;
 mod hub;
@@ -359,11 +360,17 @@ fn handle(s: &mut TcpStream) -> io::Result<()> {
             }
         };
     }
-    let offer::Upload { name, dir, tree } =
-        match offer::check(peer, token, &path["/upload/".len()..], Some(size)) {
-            Ok(name) => name,
-            Err(reason) => return reply(s, "409 Conflict", reason),
-        };
+    let id = &path["/upload/".len()..];
+    let offer::Upload {
+        name,
+        dir,
+        tree,
+        last,
+    } = match offer::check(peer, token, &path["/upload/".len()..], Some(size)) {
+        Ok(name) => name,
+        Err(reason) => return reply(s, "409 Conflict", reason),
+    };
+    let mut staged = clipboard::Receipt::new(id, &dir, last);
     if header("Expect") == Some("100-continue") {
         s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?
     }
@@ -377,6 +384,7 @@ fn handle(s: &mut TcpStream) -> io::Result<()> {
     };
     match result {
         Ok(saved) => {
+            staged.complete()?;
             hub::record("Received", &saved, size);
             println!("Received {saved} ({size} bytes)");
             reply(s, "201 Created", &saved)

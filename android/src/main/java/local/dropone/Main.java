@@ -304,8 +304,13 @@ public class Main extends Activity {
   for(int i=0;i<list.length();i++){
    JSONObject entry=list.getJSONObject(i),file=entry.getJSONObject("file");
    TextView t=new TextView(this);t.setText(Link.summary(entry)+" · "+android.text.format.Formatter.formatFileSize(this,file.getLong("size"))+(entry.has("files")?"\n"+Link.description(entry):""));queue.addView(t);
+   String id=entry.getString("id"),title=Link.summary(entry);
+   for(String mode:new String[]{"copy","as"}){
+    Button extra=button(mode.equals("copy")?"Copy":"Save as…",()->startActivity(ReceiveSheet.intent(this,id,title,mode)));
+    page.removeView(extra);queue.addView(extra);
+   }
    for(boolean accept:new boolean[]{true,false}){
-    Button action=button((accept?"Accept":"Decline")+(entry.has("files")?" all":""),()->{});page.removeView(action);queue.addView(action);
+    Button action=button((accept?"Save":"Cancel")+(entry.has("files")?" all":""),()->{});page.removeView(action);queue.addView(action);
     action.setOnClickListener(v->runJob(()->{
      if(accept){say("Receiving…");link.download(this,entry);say("Saved in Download/Drop1");}
      else{link.read(link.open("POST","/reject/"+entry.getString("id")));say("Declined");}

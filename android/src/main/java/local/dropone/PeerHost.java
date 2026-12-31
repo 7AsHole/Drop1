@@ -59,7 +59,16 @@ final class PeerHost implements PeerWire.Endpoint {
  public boolean prepare(PeerWire.Device peer){
   try{Direct.host(this,peer);return true;}catch(Exception unavailable){return false;}
  }
+ final ThreadLocal<ClipStage> copying=new ThreadLocal<>();
  public AutoCloseable direct(PeerWire.Device peer,int port)throws IOException{
+  AutoCloseable route=claim(peer,port);
+  return ()->{
+   ClipStage stage=copying.get();copying.remove();
+   if(stage!=null)stage.complete(false);
+   route.close();
+  };
+ }
+ private AutoCloseable claim(PeerWire.Device peer,int port)throws IOException{
   if(port!=Direct.PORT)return ()->{};
   Direct d=Direct.live.get();
   if(d==null||!peer.id.equals(d.owner)||!d.claim())throw new IOException("Direct group expired");
@@ -82,18 +91,22 @@ final class PeerHost implements PeerWire.Endpoint {
    long total=0;StringBuilder names=new StringBuilder();
    for(PeerWire.Item item:items){total+=item.size;if(names.length()<500)names.append(item.name).append("\n");}
    String summary=items.size()==1?items.get(0).name:items.size()+" items";
-   Notification n=service.incoming("From "+peer.name+" · "+android.text.format.Formatter.formatFileSize(service,total),summary)
+   Notification n=service.options(service.incoming("From "+peer.name+" · "+android.text.format.Formatter.formatFileSize(service,total),summary)
     .setStyle(new Notification.BigTextStyle().bigText(names.toString().trim()))
-    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Accept",service.decision(id,"accept")).build())
-    .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"Decline",service.decision(id,"decline")).build())
+    ,id,peer.name+" · "+summary)
     .setTimeoutAfter(PeerWire.APPROVAL_MS).build();
    service.nm.notify(number,n);
-   return PeerWire.awaitDecision(q);
+   boolean yes=PeerWire.awaitDecision(q);
+   ClipStage stage=ClipStage.pending.get(id);
+   if(stage!=null)copying.set(stage);
+   return yes;
   }finally{pending.remove(id);service.nm.cancel(number);}
  }
  public AutoCloseable activeTransfer(){return new TransferPower(service);}
- public PeerWire.Sink receiver(){return new Downloads(service);}
+ public PeerWire.Sink receiver(){return copying.get()==null?new Downloads(service):copying.get();}
  public void received(int count){
+  ClipStage stage=copying.get();copying.remove();
+  if(stage!=null){stage.complete(true);return;}
   service.nm.notify(5,service.note("Saved in Download/Drop1",count==1?"1 item":count+" items","listen").setAutoCancel(true).build());
  }
 }

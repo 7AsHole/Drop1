@@ -56,6 +56,7 @@ struct Ticket {
     expires: Instant,
 }
 struct Hub {
+    dashboard_addr: std::net::SocketAddr,
     tickets: Vec<Ticket>,
     lan: Option<Ipv4Addr>,
     seen: std::collections::HashMap<String, Instant>,
@@ -226,7 +227,12 @@ fn revoke(h: &mut Hub, t: &str) {
     }
     h.out.retain(|o| o.token != t);
 }
-pub fn init(ip: Ipv4Addr, pin: &str, dir: &Path) -> io::Result<()> {
+pub fn init(
+    ip: Ipv4Addr,
+    pin: &str,
+    dir: &Path,
+    dashboard_addr: std::net::SocketAddr,
+) -> io::Result<()> {
     fs::create_dir_all(root())?;
     let mut settings = match fs::read(root().join("settings.json")) {
         Ok(b) => serde_json::from_slice(&b)?,
@@ -253,6 +259,7 @@ pub fn init(ip: Ipv4Addr, pin: &str, dir: &Path) -> io::Result<()> {
         settings["computer"] = json!(env::var("COMPUTERNAME").unwrap_or("Laptop".into()));
     }
     HUB.set(Mutex::new(Hub {
+        dashboard_addr,
         tickets: vec![],
         lan: (!ip.is_unspecified()).then_some(ip),
         seen: Default::default(),
@@ -276,12 +283,7 @@ pub fn lan_id() -> String {
 }
 pub fn dashboard() -> String {
     let h = hub();
-    let base = if h.lan.is_some_and(|i| i.is_loopback()) {
-        h.url.as_str()
-    } else {
-        "http://127.0.0.1:8787"
-    };
-    format!("{base}/admin#{}", h.key)
+    format!("http://{}/admin#{}", h.dashboard_addr, h.key)
 }
 pub fn folder() -> PathBuf {
     hub().settings["folder"].as_str().unwrap().into()
@@ -571,6 +573,12 @@ pub fn start_direct(token: &str) -> io::Result<()> {
     crate::direct::start(token, sign(token, "drop1-wifi-direct-v19"))
 }
 fn admin(action: &str, value: &str) -> io::Result<Value> {
+    if action == "update_check" {
+        let _ = crate::update::check(true)?;
+    }
+    if action == "update_install" {
+        crate::update::install_async();
+    }
     if action == "boot" || action == "menu" {
         integration(action, Some(value == "on"))?;
     }
@@ -657,7 +665,7 @@ fn admin(action: &str, value: &str) -> io::Result<Value> {
         .render::<qrcode::render::svg::Color>()
         .build();
     Ok(
-        json!({"online":h.seen.iter().filter(|(_,at)|at.elapsed().as_secs()<16).map(|(key,_)|key).collect::<Vec<_>>(),"url":h.url,"settings":h.settings,"pin":pin,"qr":qr,"menu":integration("menu",None)?,"boot":integration("boot",None)?,
+        json!({"online":h.seen.iter().filter(|(_,at)|at.elapsed().as_secs()<16).map(|(key,_)|key).collect::<Vec<_>>(),"url":h.url,"settings":h.settings,"pin":pin,"qr":qr,"menu":integration("menu",None)?,"boot":integration("boot",None)?,"update":crate::update::status(),
  "files":h.staged.iter().map(|p|info(p)).collect::<Vec<_>>(),"out":h.out.iter().map(|o|json!([o.id,o.summary(),h.settings["devices"][&o.token]])).collect::<Vec<_>>()}),
     )
 }

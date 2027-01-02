@@ -90,7 +90,7 @@ For hardware verification, keep the receiver on its home screen. Test an NFC tap
 
 ## Update and reconnect
 
-Exit older Windows tray instances. Start the latest EXE and install the APK over the existing app on each phone without clearing data. Update both ends before sending batches. Allow private network access for the new Windows executable. Leave listening and notifications enabled on phones that receive files.
+Drop1 checks GitHub Releases every six hours on both Windows and Android and shows a notification when a newer version is available. On Windows, choose **Update to v…** from the tray menu or **Update & restart** on the dashboard to verify the download (HTTPS, GitHub hosts, size and SHA-256 digest when provided), replace the running EXE in place and restart. On Android, tap the update notification or **Check for updates** in the app to download, verify the APK and launch the system installer without clearing pairings. You can also exit older Windows tray instances, start the latest EXE and install the APK over the existing app manually. Update both ends before sending batches. Allow private network access for the new Windows executable. Leave listening and notifications enabled on phones that receive files.
 
 After switching Wi-Fi, keep both devices on the same trusted network. The Android app checks the saved address first, then looks for _drop1._tcp services using short mDNS scans when needed. Candidate addresses must pass verification using the saved pairing. A different device taking an old IP does not replace the pairing. Allow time for Wi-Fi and discovery to settle before retrying. The laptop checks its primary private IPv4 address every six seconds. Android backs off for 20 seconds after an unsuccessful background laptop search.
 

@@ -26,6 +26,7 @@ public class Main extends Activity {
  TextView message;
 
  Link link;
+ Updater.Release pendingUpdate;
  boolean busy=false,visible=false;
  String rendered="";
 
@@ -36,7 +37,7 @@ public class Main extends Activity {
  }
  Button button(String s,Runnable action){
   Button b=new Button(this);b.setText(s);b.setAllCaps(false);
-  boolean primary=s.startsWith("Show")||s.startsWith("Scan")||s.startsWith("Choose")||s.startsWith("Send")||s.equals("Accept");
+  boolean primary=s.startsWith("Show")||s.startsWith("Scan")||s.startsWith("Choose")||s.startsWith("Send")||s.startsWith("Update")||s.equals("Accept");
   android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
   bg.setColor(primary?0xff303030:0xff191919);bg.setCornerRadius(dp(14));bg.setStroke(dp(1),primary?0xff505050:0xff343434);
   b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),bg,null));
@@ -56,6 +57,17 @@ public class Main extends Activity {
   devices=new Devices(this);link=new Link(this);
   if(Startup.enabled(this))startListening();
   devices.publish();
+  if(Updater.shouldCheck(this))Updater.checkAsync(this,false,()->runOnUiThread(()->{if(visible&&qr==null)layout();}));
+ }
+ protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);
+  setIntent(intent);
+ }
+ void maybeOpenUpdate(Intent intent){
+  if(intent==null||!intent.getBooleanExtra("openUpdate",false))return;
+  intent.removeExtra("openUpdate");
+  Updater.Release rel=Updater.saved(this);
+  if(rel!=null)startUpdate(rel);
  }
  Bitmap logo;
  void layout(){
@@ -73,6 +85,11 @@ public class Main extends Activity {
   brand.addView(icon,dp(52),dp(52));TextView title=new TextView(this);
   title.setText("  Drop1");title.setTextSize(28);title.setTextColor(Color.WHITE);brand.addView(title);page.addView(brand);
   message=label("",15);message.setVisibility(View.GONE);
+  Updater.Release update=Updater.saved(this);
+  if(update!=null){
+   label("Update available: Drop1 "+update.tag+(update.size>0?" · "+android.text.format.Formatter.formatFileSize(this,update.size):""),16);
+   button("Update to "+update.tag,()->startUpdate(update));
+  }
   if(devices.name().isEmpty()){
    label("Name this phone",27);
    label("This is the name other devices will see when you pair.",15);
@@ -132,6 +149,9 @@ public class Main extends Activity {
     catch(ActivityNotFoundException e){say("Open Settings → Apps → Drop1.");}
    });
   }
+  label("Updates",22);
+  label("Drop1 v"+Updater.displayVersion(Updater.currentVersion(this))+(update!=null?" · "+update.tag+" available":""),15);
+  button("Check for updates",this::checkForUpdates);
   label("Paired LAN transfers are unencrypted. Use trusted Wi-Fi. Nearby uses encrypted connections.",14);
  }
  String valid(EditText field){
@@ -261,8 +281,49 @@ public class Main extends Activity {
    runOnUiThread(()->{link=paired;devices.publish();layout();say("Paired with "+devices.find(Devices.PC).name);});
   });
  }
+ void checkForUpdates(){
+  say("Checking for updates…");
+  runJob(()->{
+   Updater.Release rel=Updater.check(this,true);
+   runOnUiThread(()->{
+    layout();
+    if(rel!=null)say("Drop1 "+rel.tag+" is available. Tap Update to install.");
+    else say("Drop1 v"+Updater.displayVersion(Updater.currentVersion(this))+" is up to date.");
+   });
+  });
+ }
+ void startUpdate(Updater.Release rel){
+  if(!getPackageManager().canRequestPackageInstalls()){
+   pendingUpdate=rel;
+   new AlertDialog.Builder(this)
+    .setTitle("Allow app installs")
+    .setMessage("To update Drop1 from inside the app, allow Drop1 to install unknown apps, then return here.")
+    .setNegativeButton("Cancel",(d,w)->pendingUpdate=null)
+    .setPositiveButton("Open settings",(d,w)->{
+     try{startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())),25);}
+     catch(ActivityNotFoundException e){pendingUpdate=null;say("Enable Install unknown apps for Drop1 in Settings.");}
+    }).show();
+   return;
+  }
+  pendingUpdate=null;
+  say("Downloading Drop1 "+rel.tag+"…");
+  runJob(()->{
+   File apk=Updater.download(this,rel,pct->say("Downloading Drop1 "+rel.tag+"… "+pct+"%"));
+   runOnUiThread(()->{
+    say("Opening installer for Drop1 "+rel.tag+"…");
+    try{Updater.installApk(this,apk);}
+    catch(ActivityNotFoundException e){say("Could not open installer. Download from GitHub releases.");}
+   });
+  });
+ }
  public void onActivityResult(int req,int result,Intent data){
   super.onActivityResult(req,result,data);
+  if(req==25){
+   Updater.Release rel=pendingUpdate;pendingUpdate=null;
+   if(rel!=null&&getPackageManager().canRequestPackageInstalls())startUpdate(rel);
+   else say("Allow Install unknown apps to update Drop1.");
+   return;
+  }
   if(result!=RESULT_OK||(data==null&&req!=3))return;
   if(req==3&&result==RESULT_OK){selection.clear();layout();return;}
   if(req==4){
@@ -330,7 +391,7 @@ public class Main extends Activity {
  final SharedPreferences.OnSharedPreferenceChangeListener changed=(prefs,key)->{
   if(key!=null&&key.startsWith("peer.")&&qr!=null){qr.dismiss();say("Phone paired");}
  };
- public void onResume(){super.onResume();visible=true;devices.p.registerOnSharedPreferenceChangeListener(changed);if(qr==null)layout();handler.post(poll);}
+ public void onResume(){super.onResume();visible=true;devices.p.registerOnSharedPreferenceChangeListener(changed);if(qr==null)layout();maybeOpenUpdate(getIntent());handler.post(poll);}
  public void onPause(){visible=false;devices.p.unregisterOnSharedPreferenceChangeListener(changed);handler.removeCallbacks(poll);super.onPause();}
  public void onDestroy(){if(qr!=null)qr.dismiss();handler.removeCallbacksAndMessages(null);worker.shutdownNow();super.onDestroy();}
 }

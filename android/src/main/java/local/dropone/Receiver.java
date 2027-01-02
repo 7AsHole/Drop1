@@ -75,6 +75,7 @@ public class Receiver extends Service {
   super.onCreate();nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("listen","Listening",NotificationManager.IMPORTANCE_LOW));
   nm.createNotificationChannel(new NotificationChannel("files","Incoming files",NotificationManager.IMPORTANCE_HIGH));
+  Updater.ensureChannel(this);
   startForeground(1,note("Drop1","Listening for transfers","listen").setOngoing(true).build());
   phones=new PeerHost(this);
   Near.attach(this);
@@ -83,6 +84,9 @@ public class Receiver extends Service {
   else registerReceiver(awake,screen);
   getSharedPreferences("laptop",0).registerOnSharedPreferenceChangeListener(changed);
   scheduleLaptop();
+  worker.scheduleWithFixedDelay(()->{
+   if(Startup.enabled(this)&&Updater.shouldCheck(this))Updater.checkAsync(this,false,null);
+  },15,21600,TimeUnit.SECONDS);
  }
  ScheduledFuture<?> laptopPoll;
  final SharedPreferences.OnSharedPreferenceChangeListener changed=(prefs,key)->{

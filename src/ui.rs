@@ -159,6 +159,12 @@ fn icon() -> NOTIFYICONDATAW {
     d.uID = 1;
     d
 }
+pub fn quit() -> ! {
+    unsafe {
+        Shell_NotifyIconW(NIM_DELETE, &icon());
+    }
+    std::process::exit(0)
+}
 pub fn notify(title: &str, text: &str) {
     let mut d = icon();
     if d.hWnd.is_null() {
@@ -205,6 +211,11 @@ unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, wp: usize, lp: isize) -
             let menu = CreatePopupMenu();
             AppendMenuW(menu, MF_STRING, 1, w!("Open Drop1"));
             AppendMenuW(menu, MF_STRING, 2, w!("Received files"));
+            let update_label = match crate::update::has_update() {
+                Some(tag) => format!("Update to {tag}…"),
+                None => "Check for updates".to_owned(),
+            };
+            AppendMenuW(menu, MF_STRING, 4, wide(&update_label).as_ptr());
             AppendMenuW(menu, MF_STRING, 3, w!("Quit"));
             let mut pt = POINT::default();
             GetCursorPos(&mut pt);
@@ -226,9 +237,16 @@ unsafe extern "system" fn dispatch(hwnd: HWND, msg: u32, wp: usize, lp: isize) -
                         .arg(hub::folder())
                         .spawn();
                 }
-                3 => {
-                    Shell_NotifyIconW(NIM_DELETE, &icon());
-                    std::process::exit(0)
+                3 => quit(),
+                4 => {
+                    if let Some(tag) = crate::update::has_update() {
+                        notify("Downloading update", &format!("Downloading Drop1 {tag}…"));
+                        crate::update::install_async();
+                    } else {
+                        std::thread::spawn(|| {
+                            let _ = crate::update::check(true);
+                        });
+                    }
                 }
                 _ => {}
             }

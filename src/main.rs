@@ -6,6 +6,7 @@ mod hub;
 mod offer;
 mod selection;
 mod ui;
+mod update;
 use percent_encoding::percent_decode_str;
 use std::{
     env,
@@ -51,9 +52,11 @@ fn run() -> io::Result<()> {
         }
         return Ok(());
     }
+    let raw_args: Vec<String> = env::args().collect();
+    let updated_bg = update::startup_cleanup(&raw_args);
     let directed = env::args().nth(1).as_deref() == Some("--to");
     let send = staged || directed || env::args().nth(1).as_deref() == Some("--send");
-    let quiet = env::args().nth(1).as_deref() == Some("--background");
+    let quiet = updated_bg.unwrap_or_else(|| env::args().nth(1).as_deref() == Some("--background"));
     let selection = if staged {
         env::args()
             .nth(2)
@@ -76,14 +79,18 @@ fn run() -> io::Result<()> {
         ui::prompt(&args[2], &args[3], &args[4]);
         return Ok(());
     }
-    let fixed = env::args()
-        .nth(1)
-        .filter(|_| !quiet && !send)
-        .map(|arg| {
-            arg.parse::<Ipv4Addr>()
-                .map_err(|_| io::Error::other("Pass a local IPv4 address"))
-        })
-        .transpose()?;
+    let fixed = if updated_bg.is_some() {
+        None
+    } else {
+        env::args()
+            .nth(1)
+            .filter(|_| !quiet && !send)
+            .map(|arg| {
+                arg.parse::<Ipv4Addr>()
+                    .map_err(|_| io::Error::other("Pass a local IPv4 address"))
+            })
+            .transpose()?
+    };
     let ip = fixed
         .or_else(discovery::current)
         .unwrap_or(Ipv4Addr::UNSPECIFIED);
@@ -118,9 +125,17 @@ fn run() -> io::Result<()> {
         "Drop | Trusted Wi-Fi only (unencrypted)\nOpen http://{ip}:8787 on your phone\nCode: {code}\nSaving to {}\nCtrl+C to stop",
         dir.display()
     );
-    hub::init(ip, &code, &dir)?;
+    // On Windows another app can own 127.0.0.1:8787 despite our wildcard bind.
+    let dashboard = if ip.is_loopback() {
+        None
+    } else {
+        Some(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?)
+    };
+    let dashboard_addr = dashboard.as_ref().unwrap_or(&listener).local_addr()?;
+    hub::init(ip, &code, &dir, dashboard_addr)?;
     if !ip.is_loopback() {
         discovery::start(fixed);
+        update::start_background(quiet);
     }
     if !ip.is_loopback()
         && (!quiet || env::args().any(|arg| arg == "--refresh-shortcuts"))
@@ -134,25 +149,29 @@ fn run() -> io::Result<()> {
     thread::spawn(move || ui::tray(!quiet && !ip.is_loopback(), selection));
     thread::scope(|scope| {
         // Bound concurrency even if browsers open speculative connections.
-        for _ in 0..4 {
-            scope.spawn(|| {
-                for stream in listener.incoming() {
-                    let Ok(mut stream) = stream else { break };
-                    if let Err(e) = handle(&mut stream) {
-                        eprintln!("Connection ended: {e}");
-                    }
-                    // Let Windows deliver an early rejection before closing with unread input.
-                    let _ = stream.shutdown(std::net::Shutdown::Write);
-                    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-                    let start = std::time::Instant::now();
-                    let mut discard = [0; 8192];
-                    while start.elapsed() < Duration::from_millis(500) {
-                        if !matches!(stream.read(&mut discard), Ok(1..)) {
-                            break;
+        let servers = std::iter::once((&listener, false, 4))
+            .chain(dashboard.as_ref().map(|server| (server, true, 2)));
+        for (server, admin_only, workers) in servers {
+            for _ in 0..workers {
+                scope.spawn(move || {
+                    for stream in server.incoming() {
+                        let Ok(mut stream) = stream else { break };
+                        if let Err(e) = handle(&mut stream, admin_only) {
+                            eprintln!("Connection ended: {e}");
+                        }
+                        // Let Windows deliver an early rejection before closing with unread input.
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+                        let start = std::time::Instant::now();
+                        let mut discard = [0; 8192];
+                        while start.elapsed() < Duration::from_millis(500) {
+                            if !matches!(stream.read(&mut discard), Ok(1..)) {
+                                break;
+                            }
                         }
                     }
-                }
-            });
+                });
+            }
         }
     });
     Ok(())
@@ -171,7 +190,7 @@ fn reply(s: &mut TcpStream, status: &str, body: &str) -> io::Result<()> {
     )
 }
 
-fn handle(s: &mut TcpStream) -> io::Result<()> {
+fn handle(s: &mut TcpStream, admin_only: bool) -> io::Result<()> {
     let local = s.local_addr()?.ip();
     let alternate = !hub::on_lan(local, s.peer_addr()?.ip());
     if alternate
@@ -202,6 +221,13 @@ fn handle(s: &mut TcpStream) -> io::Result<()> {
     let mut req = httparse::Request::new(&mut headers);
     if !matches!(req.parse(&buf[..end]), Ok(httparse::Status::Complete(_))) {
         return reply(s, "400 Bad Request", "Invalid request");
+    }
+    if admin_only
+        && !req
+            .path
+            .is_some_and(|p| matches!(p, "/admin" | "/logo") || p.starts_with("/admin/"))
+    {
+        return reply(s, "404 Not Found", "Dashboard only");
     }
     if !alternate && req.method == Some("GET") && req.path == Some("/") {
         return reply(s, "200 OK", include_str!("phone.html"));

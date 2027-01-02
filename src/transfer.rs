@@ -1,24 +1,35 @@
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    sync::atomic::{AtomicUsize, Ordering},
+};
 use windows_sys::Win32::System::Power::{
     ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
 };
+
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
 // Each HTTP worker handles just one transfer at a time. Restore that thread's
 // previous power state even on a network error. Never request display power.
 pub struct Active(u32);
 impl Active {
     pub fn new() -> Self {
+        IN_FLIGHT.fetch_add(1, Ordering::Relaxed);
         Self(unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) })
     }
 }
 impl Drop for Active {
     fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::Relaxed);
         if self.0 != 0 {
             unsafe {
                 SetThreadExecutionState(self.0 | ES_CONTINUOUS);
             }
         }
     }
+}
+
+pub fn busy() -> bool {
+    IN_FLIGHT.load(Ordering::Relaxed) != 0
 }
 
 // Batch the short reads produced by TCP into large storage writes, and vice versa.
